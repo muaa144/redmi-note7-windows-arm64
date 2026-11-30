@@ -1,0 +1,22 @@
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = LavExceptionLib
+  FILE_GUID      = 0b6c3e2a-7d41-4c8e-9a1f-5e2d3c4b5a69
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = DefaultExceptionHandlerLib
+
+[Sources]
+  LavExceptionLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ArmPkg/ArmPkg.dec
+  RedmiNote7Pkg/RedmiNote7Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  PcdLib
+
+[FixedPcd]
+  gRedmiNote7PkgTokenSpaceGuid.PcdMipiFrameBufferAddress

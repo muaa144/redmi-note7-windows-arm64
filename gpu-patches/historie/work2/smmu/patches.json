@@ -1,0 +1,32 @@
+[
+  {
+    "id": "SMMU_CHIPGATE_B_MODE3",
+    "file": "qcsmmu8998.sys",
+    "offset": "0x1c248",
+    "va": "0x14001ce48",
+    "old": "0e4d0094",
+    "new": "1b000014",
+    "why": "Chip gate. fn_14001ce30 (single caller fn_14001ced8 @14001cfb8, called from DriverEntry fn_140001da8 @140001f54) writes the SoC 'mode' to cfg+0x24. Original first instruction 'bl 0x140030280' (getter that lazily runs the socinfo reader fn_14002ff50: MmMapIoSpace 0x03900000/0x01FC0000, reads 0x03998010 and 0x01FC8000) becomes 'b 0x14001ceb4' = jump into the existing MSM8998 branch 'ldr x10,[sp,#0x18]; mov w9,#3; str w9,[x10]; b 14001ced0'. Frame and x0 are already saved at 14001ce30..14001ce44, so the branch target is valid. Result: mode=3 (the NovaGo path), no socinfo MMIO at all (fn_14002ff50 has only the 3 getter callers, the getters only fn_14001ce30, no pointer references; globals 0x140036ef0/ef4/f08 are read nowhere else). Without the patch on this phone: 0x03998010=0 -> JTAG not in table -> chip 0x141 (SDM845, family 0x4f) -> mode 0 -> fn_140018728 returns 0xE0460200 (@1400187a8..14001883c) -> PrepareHardware fn_1400033b0 fails (@140004008). Replaces the verifier's 4-patch variant (3x NOP + mov w9,#3 at 0x1c2c8) with one instruction; checked on a private copy with llvm-objdump.",
+    "confidence": "proven"
+  },
+  {
+    "id": "SMMU_CBAR_LOOP_2CB",
+    "file": "qcsmmu8998.sys",
+    "offset": "0x18a28",
+    "va": "0x140019628",
+    "old": "291d0012",
+    "new": "49008052",
+    "why": "In hardware init fn_140018728 the loop 0x14001960c..0x14001975c writes CBAR(n)=n<<24|TYPE1<<16|0xA<<12|BPSHCFG2<<8|VMID3 (GR1+4n, fn_14000def0) and CBA2R(n)=VA64 (GR1+0x800+4n, fn_14000df50) for EVERY n < IDR1.NUMCB ('and w9,w9,#0xff' on IDR1 at 0x140019628). On SDM630/660 the GPU SMMU reports 5 CBs and CB2..CB4 are reserved by TrustZone (linux arm-smmu-qcom.c:541-544 qcom_adreno_smmuv2_cfg_probe: 'TZ protects several last context banks, hide them from Linux', 5 -> 2). 'and w9,w9,#0xff' -> 'mov w9,#2' limits the loop to CB0/CB1 exactly like mainline. The other IDR1 uses (bit31 check @140018da4, CB-index check @140019404) read [sp+0x74] separately and are unaffected.",
+    "confidence": "likely"
+  },
+  {
+    "id": "SMMU_IMPLDEF_SKIP",
+    "file": "qcsmmu8998.sys",
+    "offset": "0x17f48",
+    "va": "0x140018b48",
+    "old": "d8d4ff97",
+    "new": "1f2003d5",
+    "why": "NOP of 'bl fn_14000dea8' inside the impl-defined list loop 0x140018b0c..0x140018b4c of fn_140018728. For mode 3 + instance GUID 9833c712 the list is 0x140036000 (table 0x1400352b0 row 3, slot +0x18) and is written to OFFI page[5]=6, i.e. 0x05046000+off: +0x0=0x3270 (micro-MMU control, = qcom,micro-mmu-control 0x6000 in micode sdm660-gpu.dtsi:679), +0x60=0x1055, +0x800=6, +0x900=0x3ff, +0x924=0x604, +0x928=0x11000, +0x930=0x800, +0xb64=0x1a5551, +0xb68=0x2aaa2f82 - MSM8998 tuning values. Neither the Xiaomi kernel (msm-arm-smmu-660.dtsi has no attach-impl-defs at all) nor mainline (sdm630.dtsi:1181-1215) writes these registers on SDM660. The loop still walks the list (GUID must still match one of the 5 known GUIDs, list pointer non-NULL), it only performs no writes.",
+    "confidence": "likely"
+  }
+]

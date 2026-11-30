@@ -1,0 +1,67 @@
+[
+ {
+  "id": "L11-T",
+  "set": "registry-equivalent",
+  "review": "CONFIRMED (bytes, encoding, semantics). No change.",
+  "file": "qcdx11arm64um8998.dll",
+  "offset": "0x49154",
+  "va": "0x180049d54",
+  "old": "69000034",
+  "new": "1f2003d5",
+  "why": "D3D11 ARM64 UMD, tiling decision fn_180049bf8: 'ldr w9,[S,#0x294]; cbz w9,0x180049d60' -> nop, so execution always reaches 'cmp w11,#0x68; b.ne 0x180049e70' (return w14 = depth-stencil / depth-format SRV only). Identical to registry Dx11UMD V2stMDoOrSc4 = 1 (REG_DWORD): S+0x294 has exactly one reader (0x180049d50); writers are only the defaults (0x18010e5e0, = 0) and the registry parser (fn_18010c880 -> fn_180090f00 at 0x18010d560). UBWC then cannot be chosen: fn_180049f30 needs *tiled == 1 at 0x18004a054, otherwise falls to 0x18004a0a0 -> 0x18004a23c -> 0x18004a2c8/0x18004a2cc (w0 = 0) for every format except 104 (P010). Verified old bytes in package and original (files are byte-identical, sha256 fff69424...). Plain conditional -> nop in the middle of a function: no branch target, literal, relocation or .pdata/unwind entry touched.",
+  "effect": "Removes macro-tiling and UBWC from every D3D11 colour surface created by an ARM64 process after the change (DComp/XAML/D2D surfaces, DXGI swap chains, intermediates). Depth-stencil, depth-format SRVs and P010 keep their layout. Does NOT touch Direct3D 9 (that runs on the D3D12 UMD through D3D9On12).",
+  "confidence": "high (bytes, semantics) / low-medium (that it cures the XAML text noise)"
+ },
+ {
+  "id": "L11-U1",
+  "set": "alternative-ubwc-off",
+  "review": "CONFIRMED bytes and encoding. Semantics note added: U1+U2 equal y0ZHamN6z5mV=0 only with the default option mask.",
+  "file": "qcdx11arm64um8998.dll",
+  "offset": "0x490a0",
+  "va": "0x180049ca0",
+  "old": "81050054",
+  "new": "2c000014",
+  "why": "fn_180049bf8: 'cmp w9,#1 (S+0x29c); b.ne 0x180049d50' -> 'b 0x180049d50'. Skips the BGRA re-enable table at 0x180049e80, so formats 85..93 stay 'not tileable' (mask 0x0888ffffff9001ff at 0x180049f20) -> linear.",
+  "effect": "Use only together with L11-U2 and only instead of L11-T. S+0x29c has two further readers that U1/U2 do not cover: 0x180088cec (layout function of a second texture class: video / depth surfaces) and 0x1800fb2f0 (video capability check). Both only matter when option mask S+0x2a0 bit 8 is set (default 0), so with defaults U1+U2 behave like the registry value; with a non-default 3gpCRQcls6l0 they do not.",
+  "confidence": "high (bytes) / low-medium (effect on symptom)"
+ },
+ {
+  "id": "L11-U2",
+  "set": "alternative-ubwc-off",
+  "review": "CONFIRMED bytes, encoding and the stated side effect.",
+  "file": "qcdx11arm64um8998.dll",
+  "offset": "0x49440",
+  "va": "0x18004a040",
+  "old": "01030054",
+  "new": "18000014",
+  "why": "fn_180049f30: 'cmp w9,#1 (S+0x29c); b.ne 0x18004a0a0' -> 'b 0x18004a0a0'. Never UBWC except format 104. Side effect confirmed: the 'MISC_SHARED and not PRESENT / not primary / not misc bit17 -> *tiled = 0' store at 0x18004a04c is skipped, so shared RGBA8 / A8 / R8 become macro-tiled (BGRA still forced linear through table 0x18004a3d0 -> 0x18004a2c8).",
+  "effect": "See L11-U1.",
+  "confidence": "high (bytes) / low-medium (effect)"
+ },
+ {
+  "id": "L12-U",
+  "set": "registry-equivalent",
+  "review": "CONFIRMED bytes, encoding and equivalence to the registry value. CORRECTED effect: it cannot change the Direct3D 9 window.",
+  "file": "qcdx12arm64um8998.dll",
+  "offset": "0x28abc",
+  "va": "0x1800296bc",
+  "old": "210e0054",
+  "new": "71000014",
+  "why": "D3D12 ARM64 UMD, UBWC decision fn_180029698: 'cmp w11,#1 (S12+0x5c); b.ne 0x180029880' -> 'b 0x180029880' (w14 = 0). Same as Dx12UMD y0ZHamN6z5mV = 0. fn_180029698 is called only for surfaces that fn_180029428 made tiled (0x1800291b0).",
+  "effect": "CORRECTION: the BGRA family (DXGI 85..93) is never tiled in the D3D12 UMD, whatever the settings: fn_180029428 0x18002950c..0x180029520 tests mask 0x0888ffffff9001ff (0x180029688) and goes to 0x1800295d8 (w11 = 0 -> linear), and unlike the D3D11 UMD there is no UBWC re-enable table for BGRA. d3d9on12!D3D9on12::ConvertToDXGIFORMAT (0x180009618) maps D3DFMT_A8R8G8B8 -> 87 and D3DFMT_X8R8G8B8 -> 88. So the D3D9On12 back buffer of d3d9win is already linear and non-UBWC, and so is the cross-adapter destination (KMD type-7 private data, memset to 0 at 0x14025be60, tile mode +0x48 = 0, +0x110 = 0; read back by the D3D12 open path fn_18000f6b8 at 0x18000f8dc / 0x18000faa0). This patch only affects non-BGRA tiled colour textures of D3D12 applications (e.g. R8G8B8A8 = 28, which fn_180029050 accepts for UBWC with RT).",
+  "confidence": "high (bytes, semantics) / LOW (effect on d3d9win: expected none)"
+ },
+ {
+  "id": "L12-T",
+  "set": "registry-equivalent",
+  "review": "CONFIRMED bytes, encoding and equivalence to the registry value. CORRECTED effect: it cannot change the Direct3D 9 window.",
+  "file": "qcdx12arm64um8998.dll",
+  "offset": "0x288ac",
+  "va": "0x1800294ac",
+  "old": "e90b0034",
+  "new": "5f000014",
+  "why": "D3D12 ARM64 UMD, tiling decision fn_180029428: 'ldr w9,[S12,#0x60]; cbz w9,0x180029628' -> 'b 0x180029628' (linear). Same as Dx12UMD kbsz/dTFrp9k = 0. Branches taken before this point are unchanged: ALLOW_DEPTH_STENCIL (flags bit1) -> tiled, flag bit4 + depth formats 19..22/0x227 -> tiled, and 64KB_UNDEFINED_SWIZZLE layout (+0x14 bit8) with flags bit7 on 2D/3D -> tiled.",
+  "effect": "See L12-U: BGRA-family surfaces (all Direct3D 9 back buffers) are linear already; only other formats change. Makes L12-U redundant.",
+  "confidence": "high (bytes, semantics) / LOW (effect on d3d9win: expected none)"
+ }
+]

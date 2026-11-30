@@ -1,0 +1,76 @@
+;
+; lavpil.inf - LavPil: PIL interface {E2EB84C1-4068-4994-A48F-F3AC0D38DC29} for qcdxkm8998.sys,
+; loads the Xiaomi-signed Adreno 512 zap shader through TrustZone PAS (SMC) on the Redmi Note 7
+; (lavender, SDM660). WDM, boot start, no hardware resources. Test-signed, experimental.
+;
+[Version]
+Signature   = "$Windows NT$"
+Class       = System
+ClassGUID   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderString%
+DriverVer   = 11/14/2026,0.1.0.0
+CatalogFile = lavpil.cat
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+lavpil.sys = 1
+
+[DestinationDirs]
+LavPilCopy = 12
+
+[Manufacturer]
+%MfgName% = LavPilDevices, NTarm64
+
+[LavPilDevices.NTarm64]
+%ACPI\LAVP0001.DeviceDesc% = LavPil, ACPI\LAVP0001
+
+[LavPil.NT]
+CopyFiles = LavPilCopy
+
+[LavPil.NT.HW]
+AddReg = LavPilSecurity
+
+[LavPilSecurity]
+; only SYSTEM may open the device (qcdxkm opens it from kernel mode; access checks are skipped there)
+HKR,,Security,,"D:P(A;;GA;;;SY)"
+
+[LavPil.NT.Services]
+AddService = lavpil, 0x00000002, LavPilService
+
+[LavPilCopy]
+lavpil.sys
+
+[LavPilService]
+DisplayName    = %ServiceName%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START: ordering comes from _DEP of GPU0 and MMU1 on LPIL
+ErrorControl   = 1               ; SERVICE_ERROR_NORMAL: a failure never stops the boot
+ServiceBinary  = %12%\lavpil.sys
+LoadOrderGroup = Base
+AddReg         = LavPilParams
+
+[LavPilParams]
+; defaults are built in; listed here so they can be changed offline (reg load) without a rebuild
+HKR,Parameters,ZapBase,0x00010001,0            ; 0 = image in contiguous Windows memory (0xFED00000 hangs this phone)
+HKR,Parameters,ZapSize,0x00010001,0x00A00000
+HKR,Parameters,PasId,0x00010001,13
+HKR,Parameters,ReloadPolicy,0x00010001,0      ; 0 retain, 1 resume, 2 full reload (qcpil-like)
+HKR,Parameters,EnableSmc,0x00010001,1
+HKR,Parameters,DryRun,0x00010001,0
+HKR,Parameters,SmcGuardLimit,0x00010001,2
+HKR,Parameters,PowerCheck,0x00010001,1
+HKR,Parameters,ProbeAtStart,0x00010001,0
+HKR,Parameters,CleanupOnError,0x00010001,0
+HKR,Parameters,ResumeAtomic,0x00010001,1
+HKR,Parameters,RetryAfterFail,0x00010001,0
+HKR,Parameters,DeferLoadErrors,0x00010001,1   ; failed LOAD is reported by the next AUTH (keeps qcdxkm e6c bit 9)
+
+[Strings]
+ProviderString = "project lavender rn7"
+MfgName        = "project lavender rn7"
+DiskName       = "LavPil driver disk"
+ServiceName    = "LavPil zap shader loader (PIL interface for qcdxkm)"
+ACPI\LAVP0001.DeviceDesc = "Adreno 512 zap shader loader (LavPil)"

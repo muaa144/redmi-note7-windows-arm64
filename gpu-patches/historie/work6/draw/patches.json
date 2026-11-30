@@ -1,0 +1,24 @@
+[
+  {
+    "id": "U12-ECO-a",
+    "set": "E1 (experimental, apply a+b together): stop the D3D12 UMD from overwriting RB_DBG_ECO_CNTL, as the D3D11 UMD never writes it",
+    "file": "qcdx12arm64um8998.dll",
+    "offset": "0x2d7b4",
+    "va": "0x18002e3b4",
+    "old": "29809852",
+    "new": "29008052",
+    "why": "mov w9,#0xc401 -> mov w9,#0x1. Low half of the packet header written at 0x18002e3bc (stp w9,w10,[x12,#0x60]) into the context-restore block built by 0x18002e2e0. Together with U12-ECO-b the header pkt4(0xcc4,1)=0x400cc401 becomes CP_NOP(1)=0x70100001, so the following dword (0x00100000 / 0x00100200) is skipped by the CP. Block size (0x88 bytes) unchanged; w9 is reloaded at 0x18002e3c0.",
+    "confidence": "bytes high (old bytes match package file sha256 9b911c48..., encodings from llvm-mc); effect on the corruption low-medium (candidate 3 in d3d12_draw.md)"
+  },
+  {
+    "id": "U12-ECO-b",
+    "set": "E1 (experimental, apply a+b together)",
+    "file": "qcdx12arm64um8998.dll",
+    "offset": "0x2d7b8",
+    "va": "0x18002e3b8",
+    "old": "8901a872",
+    "new": "0902ae72",
+    "why": "movk w9,#0x400c,lsl #16 -> movk w9,#0x7010,lsl #16 (header 0x70100001 = CP_NOP, count 1, parity bits valid).",
+    "confidence": "bytes high; effect low-medium"
+  }
+]

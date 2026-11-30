@@ -1,0 +1,92 @@
+[
+ {
+  "id": "P1alt",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6ea4",
+  "va": "0x1402a90a4",
+  "old": "06000000",
+  "new": "02000000",
+  "why": "GPU model: jump-table entry for byte[23:16]=0x37 (measured GPU reg 0x05000008=0x02372482) 6 (error path 0x1402a8c50) -> 2 (0x1402a8c40: mov w10,w22 = 0x00506001, A506 profile). Other values keep failing init cleanly (sanity check that the GPU answers).",
+  "confidence": "proven"
+ },
+ {
+  "id": "P2b",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x764e8",
+  "va": "0x1400770e8",
+  "old": "2d288052",
+  "new": "8d248052",
+  "why": "SoC: default chip id for unknown partnum 0x141 (SDM845) -> 0x124 (MSM8998): mov w13,#0x141 -> mov w13,#0x124. Name/flags lookup uses w13.",
+  "confidence": "proven"
+ },
+ {
+  "id": "P2d",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x76500",
+  "va": "0x140077100",
+  "old": "3f050571",
+  "new": "3f910471",
+  "why": "SoC: family of the default chip is looked up with a HARD-CODED cmp w9,#0x141 (not w13). Without this patch P2b gives chip 0x124 but family 0x4f and A5x init fails (0x1402a9204, log 0xd8b). cmp w9,#0x141 -> cmp w9,#0x124 => family 0x43.",
+  "confidence": "proven"
+ },
+ {
+  "id": "P3a",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6be0",
+  "va": "0x1402a8de0",
+  "old": "493f8052",
+  "new": "09408052",
+  "why": "A506 branch: f00 (identity to UMD) 0x004001fa -> 0x00400200 (A512): mov w9,#0x1fa -> mov w9,#0x200 (movk #0x40 follows).",
+  "confidence": "proven"
+ },
+ {
+  "id": "P3b",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6bf4",
+  "va": "0x1402a8df4",
+  "old": "493fa072",
+  "new": "0940a072",
+  "why": "A506 branch: f04 0x01fa0064 -> 0x02000064: movk w9,#0x1fa,lsl16 -> movk w9,#0x200,lsl16.",
+  "confidence": "proven"
+ },
+ {
+  "id": "P3c",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6bfc",
+  "va": "0x1402a8dfc",
+  "old": "4a3f8052",
+  "new": "0a408052",
+  "why": "A506 branch: f3c (model number, ChipType \"Adreno %i\") 506 -> 512: mov w10,#0x1fa -> mov w10,#0x200.",
+  "confidence": "proven"
+ },
+ {
+  "id": "PEP_OPTIONAL",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x18b544",
+  "va": "0x14027d744",
+  "old": "c20080d2",
+  "new": "e20080d2",
+  "why": "PoFxRegisterComponentPerfStates Flags 6 -> 7 (adds PO_FX_FLAG_PERF_PEP_OPTIONAL=1): mov x2,#6 -> mov x2,#7. Without a PEP nt returns 0xC0000002 for Flags without bit0 (nt:0x1407cd4cc); with it registration succeeds and every PoFxIssueComponentPerfStateChange completes with Succeeded=TRUE (nt:0x14040f0ac).",
+  "confidence": "proven"
+ },
+ {
+  "id": "P7a",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6f60",
+  "va": "0x1402a9160",
+  "old": "f9010014",
+  "new": "f8010014",
+  "why": "PIL fail-closed: PIL interface open ([hw+0x120]) failed (log 0xd67): b 0x1402a9944 (return w20=1 = success without any GPU init) -> b 0x1402a9940 (mov w20,#0 -> return 0; caller 0x1402a178c -> 0x1402a1a04 log 0x20e, returns 0xC0000001).",
+  "confidence": "likely"
+ },
+ {
+  "id": "P7b",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1b6fa0",
+  "va": "0x1402a91a0",
+  "old": "e9010014",
+  "new": "e8010014",
+  "why": "PIL fail-closed: PIL interface did not arrive within 1000 ms ([hw+0x128], log 0xd76): b 0x1402a9944 -> b 0x1402a9940 (return 0 instead of a fake success). Same reasoning as P7a.",
+  "confidence": "likely"
+ }
+]

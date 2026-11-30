@@ -1,0 +1,212 @@
+[
+ {
+  "id": "RO-A1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x198310",
+  "va": "0x14028a510",
+  "old": "800640f9",
+  "new": "17000014",
+  "why": "DxgkDdiStartDevice fn_14028a2e0: do not call DxgkCbAcquirePostDisplayOwnership ([adapter+0xd8], blr at 0x14028a51c). Jump to 0x14028a56c, the common continuation after the call and its warning. DXGK_DISPLAY_INFORMATION at adapter+0x288 stays zero. MS docs: calling it is optional for the KMD. Render-only must not claim the POST frame buffer of Basic Display.",
+  "confidence": "likely"
+ },
+ {
+  "id": "RO-A2",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1a2590",
+  "va": "0x140294790",
+  "old": "aa020094",
+  "new": "00008052",
+  "why": "fn_140294770: do not call fn_140295238 (reads UEFIDisplayInfo and the POST info, returns 0xC0000001 at 0x1402955b4 when neither exists). w0=0 -> tbz at 0x140294798 continues; adapter+0x268/+0x270 (frame buffer PA/size) and +0x2e8/+0x2f0 (carve-out) stay 0, so fn_140291740 never maps the frame buffer into GPU VA (cbz w1 at 0x140291990).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-A3",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1a267c",
+  "va": "0x14029487c",
+  "old": "17040034",
+  "new": "20000014",
+  "why": "fn_140294770: ignore KeepUefiBuffer (w23=[adapter+0x350]); never MmMapIoSpace the UEFI frame buffer. With KeepUefiBuffer=1 and PA=0 the original code fails StartDevice (0x140294880 -> 0x1402948dc -> 0xC0000001). Path 0x1402948fc stores PA=0/size=0 into +0x2a8/+0x2b0.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-B1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19e6f4",
+  "va": "0x1402908f4",
+  "old": "91850094",
+  "new": "00008052",
+  "why": "fn_1402907b8: do not create the display context (fn_1402b1f38 allocates 0xf38 bytes and stores it to adapter+0x2a60). adapter+0x2a60 stays NULL (adapter extension is zero-filled by fn_140007420). All runtime consumers checked take their \"no display\" branch on NULL (ISR fn_140023e50 0x140023e88, DPC 0x1400119e0, QAI 0x14028cf68, SetPowerState 0x1402771f4/0x14027cd40, NotifyAcpiEvent fn_1400246d0, CollectDbgInfo fn_1400244c8, StopDevice 0x140292d74, brightness fns 0x140262734.., escape helpers). An EMPTY context would crash instead (QAI 0x14028cf6c derefs ctx+0xd70, fn_14027cb28 0x14027cd44 derefs ctx+0xd50).",
+  "confidence": "likely"
+ },
+ {
+  "id": "RO-B2",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19fa44",
+  "va": "0x140291c44",
+  "old": "803255f9",
+  "new": "0e000014",
+  "why": "fn_140291740: skip display open fn_1402b22a8 -> fn_1402b2cb0 -> fn_140030de0 -> fn_14008dd60 (display HAL: MDSS_HW_VERSION read, UEFIDisplayInfo, _ROM, CTL/INTF probe, DSI/PHY/PLL, Panel/BridgeDriver ZwLoadDriver). Continue at the page-table enable block 0x140291c7c.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-B3",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19fc24",
+  "va": "0x140291e24",
+  "old": "893255f9",
+  "new": "60000014",
+  "why": "fn_140291740: skip creation of display targets (adapter+0x1e8 = [ctx+0xd40], array adapter+0x2a80 = 0x1c8*n). With NULL ctx the original fails (cbz x9 -> 0x140292278); with n=0 fn_140007420(size 0) returns NULL -> 0xC000009A. 0x140291fa4 is the normal loop exit (re-sets x24=0x14011a000 page and w22=1). adapter+0x1e8 stays 0, adapter+0x2a80 stays NULL.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-B4",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x198ffc",
+  "va": "0x14028b1fc",
+  "old": "893255f9",
+  "new": "27000014",
+  "why": "DxgkDdiStartDevice: skip the video-present-source block (adapter+0x1ec = [ctx+0xd80], array adapter+0x2e38 = 0x14*n). Original fails with NULL ctx (0x14028b200 -> 0x14028b6ec) or n=0 (alloc 0 -> NULL -> 0x14028b22c). 0x14028b298 writes *NumberOfVideoPresentSources = [adapter+0x1ec] = 0; *NumberOfChildren = [0x1f8]+[0x1e8] = 0 at 0x14028b2f8 (needs CHDV = {0}).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1adae0",
+  "va": "0x14029fce0",
+  "old": "691c00b4",
+  "new": "1f2003d5",
+  "why": "fn_14029fbf8: the display-block MMU object adapter+0x2de0 (created from MMUINFO at adapter+0x2ae0 = display block 0x2a88+0x58) is NULL when DISPLAYS has no RESOURCES/MMUINFO (fn_14025cbe8 returns success without an object, 0x14025cc28-0x14025cc50). Original then fails with 0xC0000001 (0x1402a006c-0x1402a00a4). The GRAPHICS MMU check (cbz x10 at 0x14029fcd8, adapter+0x800) is kept.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C2",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x1ade34",
+  "va": "0x1402a0034",
+  "old": "caf256f9",
+  "new": "ea0309aa",
+  "why": "fn_14029fbf8: GPU VA mask adapter+0x2e48 = (1<<max(VAbits(GPU MMU),VAbits(display MMU)))-1. Use the GPU MMU object (x9=[adapter+0x800]) for both operands instead of dereferencing the NULL display MMU (ldr w9,[x10,#0x3c] at 0x1402a003c).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C3",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19f5b4",
+  "va": "0x1402917b4",
+  "old": "89f256f9",
+  "new": "0d000014",
+  "why": "fn_140291740: when [adapter+0x2f5c]!=0 the original also checks [[adapter+0x2de0]+0x40]==1 (NULL deref). Treat the display MMU as \"not busy\" and continue at 0x1402917e8. The GRAPHICS MMU check before it is kept.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C4",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19f5f0",
+  "va": "0x1402917f0",
+  "old": "69560034",
+  "new": "1f2003d5",
+  "why": "fn_140291740: without display MMUINFO ([adapter+0x2ae0]==0) the original returns early (0x1402922bc, success) and SKIPS everything after: page-table enable, MMU start of all engines (0x140291dc4 loop), per-engine resource map + engine init ([E-0x428] callback, 0x14029201c loop), events at +0x32b8/+0x32f0. NOP it; the following display page-table loop has count [0x2b18]=0 and does nothing.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C5",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19fae4",
+  "va": "0x140291ce4",
+  "old": "806657f9",
+  "new": "1d000014",
+  "why": "fn_140291740: skip enabling MdpNonSecurePT (adapter+0x2ec8, mandatory call, fn_1402a0330(NULL) returns error -> StartDevice fails) and MdpSecurePT (+0x2ed0). Continue with GraphicsSecurePT (+0x2ed8) at 0x140291d58. Names: fn_1402913d0 0x140291648/0x1402916b0.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-C6",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19fb90",
+  "va": "0x140291d90",
+  "old": "80f256f9",
+  "new": "0d000014",
+  "why": "fn_140291740: skip vtable[1] (\"start\") of the display MMU object (NULL, unconditional blr). 0x140291dc4 starts the per-engine MMU loop (GRAPHICS MMU adapter+0x800 is started there).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-D1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19b008",
+  "va": "0x14028d208",
+  "old": "691600b4",
+  "new": "890200b4",
+  "why": "DxgkDdiQueryAdapterInfo(DRIVERCAPS) fn_14028cc10: NULL display ctx made the original return an error (0x14028d4d4). Retarget to 0x14028d258: MaxPointerWidth/Height=0, PointerCaps=0 (w14=0 from 0x14028d1f0).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-D2",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19b084",
+  "va": "0x14028d284",
+  "old": "8a1000b4",
+  "new": "ea0000b4",
+  "why": "DRIVERCAPS: NULL display ctx made the original return an error (0x14028d494). Retarget to 0x14028d2a0 (w9=1 -> MaxOverlayPlanes=1 at 0x14028d458).",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-D3",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19b0b8",
+  "va": "0x14028d2b8",
+  "old": "6a720839",
+  "new": "7f720839",
+  "why": "DRIVERCAPS.SupportMultiPlaneOverlay (+0x21c) = FALSE instead of (WDDMVersion>=2.2). A render-only adapter has no planes; MS docs: with FALSE dxgkrnl does not call MPO functions.",
+  "confidence": "likely"
+ },
+ {
+  "id": "RO-D4",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19b0cc",
+  "va": "0x14028d2cc",
+  "old": "4b2d40b9",
+  "new": "0b008052",
+  "why": "DRIVERCAPS: the original reads target 0 flags [[adapter+0x2a80]+0x2c] WITHOUT a count check -> NULL deref (bugcheck) with 0 targets. Use 0: GammaRampCaps/ColorTransformCaps bit0 = 0.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-D5",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19ad68",
+  "va": "0x14028cf68",
+  "old": "490c00b4",
+  "new": "e90000b4",
+  "why": "DxgkDdiQueryAdapterInfo(UMDRIVERPRIVATE, 0x730-byte format) fn_14028cc10: NULL display ctx made the original fail the whole query (0x14028d0f0 -> log 0x184c -> error literal 0x14028de60), so the D3D UMD could not open the adapter. Retarget past the only display item (bit0 of private+0x318 from [ctx+0xd70]+0x28) to 0x14028cf84; the rest of the GPU data is filled as usual.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-F1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0xffa8",
+  "va": "0x140010ba8",
+  "old": "603355f9",
+  "new": "0c000014",
+  "why": "DxgkDdiInterruptRoutine fn_140010900: never call the display interrupt handler fn_140023e50 (would only log error 0x982 on every GPU interrupt with NULL ctx). 0x140010bd8 is the original \"no display interrupt\" continuation (reached from 0x140010c18): queue the DPC if an engine asked for it (w23) and return the claimed flag [sp+0x60]. Engine ISRs (loop 0x14001096c) are untouched.",
+  "confidence": "proven"
+ },
+ {
+  "id": "RO-E1",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19a360",
+  "va": "0x14028c560",
+  "old": "894255f9",
+  "new": "77010014",
+  "why": "DxgkDdiQueryInterface fn_14028c3e0, GUID_DEVINTERFACE_BRIGHTNESS {FDE5BBA4-...} v1: original derefs [[adapter+0x2a80]+0x2c] with no target check -> NULL deref. Return the \"not supported\" status (0x14028cb3c, literal 0x14028cb80). Hardening: with 0 children no monitor should ask, but a bugcheck here would repeat on every boot.",
+  "confidence": "likely"
+ },
+ {
+  "id": "RO-E2",
+  "file": "qcdxkm8998.sys",
+  "offset": "0x19a498",
+  "va": "0x14028c698",
+  "old": "894255f9",
+  "new": "29010014",
+  "why": "DxgkDdiQueryInterface, brightness interface v2 (GUID at 0x14013d420): same NULL deref as RO-E1; return \"not supported\".",
+  "confidence": "likely"
+ }
+]

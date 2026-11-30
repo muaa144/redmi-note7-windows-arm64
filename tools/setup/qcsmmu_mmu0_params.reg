@@ -1,0 +1,36 @@
+Windows Registry Editor Version 5.00
+
+; Display stage-1 trial ONLY (specs2\display_stage1.md section 1): parameters of the SECOND qcsmmu8998 instance
+; MMU0 = MMSS SMMU 0x0CD00000 (ACPI \_SB.MMU0, _HID QCOM0011, _UID 0 -> Parameters\0), used by the MDP.
+; Values = donor qcsmmu8998.inf Parameters\0 (NovaGo MSM8998, same MMSS SMMU design) reduced to the MDP stream:
+;   CTXI  00,00,04            owner 0 (MDP), CB0, type 4 HLOS          (donor: + MDP CB1 CP_PIXEL, VIDEO/ROT/VFE/CPP/JPEG)
+;   OFFI  00,01,02,03,04,06,20 GR0, GR1, IMPL0, PERF, SSD, IMPL1, first CB page 0x20 = 0x0CD20000 (live IDR1 0x40008011)
+;   S2CB  ff,00,00,00,00,00,00 SID 0 -> CB0, owner 0: qcsmmu REUSES the valid bootloader SMR0 (0x80000000, S2CR0 = CB0)
+;                             without writing it (fn_140018728 @140019034-140019280, owner 0 = compare + reuse).
+;   CLCK/SCLCK 0              no PoFx (no PEP); clocks/GDSC stay as the bootloader left them.
+; Harmless on render-only boots: no MMU0 node exists in their DSDT, so Parameters\0 is never opened.
+; Import live (elevated):  reg import C:\lav\qcsmmu_mmu0_params.reg   (32-bit PowerShell: use Sysnative\reg.exe)
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0]
+"Guid"="{665E0F8E-ADD3-49D1-91BC-5540C5F57FBA}"
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\CTXI]
+"MAP"=hex:00,00,04
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\OFFI]
+"OFFSETS"=hex:00,01,02,03,04,06,20
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\S2CB]
+"MAP"=hex:ff,00,00,00,00,00,00
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\HYPD]
+"Enabled"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\ARMV]
+"Type"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\CLCK]
+"Enabled"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcsmmu\Parameters\0\SCLCK]
+"Enabled"=dword:00000000

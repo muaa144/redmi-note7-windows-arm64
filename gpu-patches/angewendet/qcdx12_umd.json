@@ -1,0 +1,79 @@
+[
+  {
+    "id": "U1_arm64",
+    "file": "qcdx12arm64um8998.dll",
+    "offset": "0x2d5e4",
+    "va": "0x18002e1e4",
+    "old": "2a550a2a",
+    "new": "0a00a152",
+    "why": "orr w10,w9,w10,lsl #21 -> mov w10,#0x8000000. w10 is stored unchanged to ctx+0x4dc at 0x18002e1fc (str w10,[x0,#0x4dc]) and emitted as pkt4 RB_CCU_CNTL (0x400cc701) by the restore-block builder 0x18002e2e0 (ldr w9,[x0,#0x4dc] at 0x18002e360). Context-create path: bl 0x18002dd10 at 0x18002da5c, then bl 0x18002e2e0 at 0x18002da9c. Only copy of the composition in the file (0x180000 / 0x7ff00 / 0x1fffff masks occur once).",
+    "confidence": "high: tested on the phone (fixes the 16x4 block corruption); bytes verified in the package file (sha256 9b911c4856480f4e...), no reloc, no branch into the word",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U1_x86",
+    "file": "qcdx12x86um8998.dll",
+    "offset": "0x36542",
+    "va": "0x10037142",
+    "old": "c1e0150bc1",
+    "new": "b800000008",
+    "why": "shl eax,0x15 ; or eax,ecx (3+2 bytes) -> mov eax,0x8000000 (5 bytes). eax is stored at 0x10037147 (mov [esi+0x2ec],eax) = the same field (x86 layout ctx+0x2ec, ARM64 ctx+0x4dc). Function 0x10036ba0 (state init, no calls, esi=this never rewritten) is called from context-create 0x10036300 at 0x100366ec; the inlined restore builder that follows reads [ebx+0x2ec] at 0x100367af behind header 0x400cc701 (0x100367b5). A second builder 0x10037260 (no direct caller found) reads [edi+0x2ec] at 0x100372f7 behind 0x400cc701 at 0x100372fd. Only writer of +0x2ec is this composition. ecx keeps its old value; flags are re-set by 'and eax' at 0x10037153 before any use.",
+    "confidence": "bytes high (read from package file sha256 005013cc39074dd6..., new bytes decoded by llvm-objdump, reloc table has no entry in 0x10037142..0x10037146, no direct branch or absolute dword targets 0x10037143..0x10037146); effect: same mechanism as the tested ARM64 patch, not tested on the device",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U1_chpe",
+    "file": "qcdx12chpeum8998.dll",
+    "offset": "0x424e4",
+    "va": "0x100430e4",
+    "old": "2a550a2a",
+    "new": "0a00a152",
+    "why": "orr w10,w9,w10,lsl #21 -> mov w10,#0x8000000 (identical instruction words to ARM64). w10 is stored at 0x100430fc (str w10,[x0,#0x2ec]); builder 0x100431f0 reads [x0,#0x2ec] at 0x10043270 behind 0x400cc701 (mov/movk at 0x10043274). Context-create calls bl 0x10042c10 at 0x10042884 and bl 0x100431f0 at 0x100428c4 (offsets inside functions identical to ARM64: +0x4d4, +0x80). Only copy. The INF installs this file into SyChpe32 under the name qcdx12x86um8998.dll.",
+    "confidence": "bytes high (read from package file sha256 9b2998c92ce89a6a..., reloc table has no entry in 0x100430e4..0x100430e7, no branch target); effect: identical code to the tested ARM64 patch, not tested on the device",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U2_x86",
+    "file": "qcdx12x86um8998.dll",
+    "offset": "0xbd4c",
+    "va": "0x1000c94c",
+    "old": "8b8048090000",
+    "new": "b80100000090",
+    "why": "pfnGetCaps D3D12DDICAPS_TYPE_MEMORY_ARCHITECTURE (type 0x3ea, size 0xc): [out]=1 UMA, [out+8]=[adapter+0x944] CacheCoherentUMA, [out+4]=[adapter+0x948] IOCoherent (=0 on the phone). mov eax,[eax+0x948] -> mov eax,1;nop (inlined case 0x1000c92b, reached via jump table 0x1000cb40/0x1000cb70) and mov ecx,[esi+0x948] -> mov ecx,1;nop (out-of-line copy 0x1000c720). The x86 D3D12Core (SysWOW64, ts 39211ed2) throws 0x887a0020 in CDevice::CacheHeapCaps at 0x1005acb4 when IOCoherent == 0 ('IOCoherent FALSE on an x86 or amd64 system'); the ARM64 runtime has no such check (string absent). Journal on the phone: ra 0x5acc6 = CacheHeapCaps+0x115.",
+    "confidence": "bytes high (patch_umd.sh checked old bytes on package sha256 a5b0ee2829203bde = with U1; no reloc in the ranges; only two disp32 loads of +0x948 in the file; eax/ecx dead after the store); effect on the check proved statically; runtime behaviour change (no manual CPU cache flush for WRITE_BACK pages, READBACK coherency) inferred, not tested on the device. Output driver/out/umd_x86io/qcdx12x86um8998.dll sha256 d9780358bc23d4a8...",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U2b_x86",
+    "file": "qcdx12x86um8998.dll",
+    "offset": "0xbb4d",
+    "va": "0x1000c74d",
+    "old": "8b8e48090000",
+    "new": "b90100000090",
+    "why": "second copy of the handler; pfnGetCaps D3D12DDICAPS_TYPE_MEMORY_ARCHITECTURE (type 0x3ea, size 0xc): [out]=1 UMA, [out+8]=[adapter+0x944] CacheCoherentUMA, [out+4]=[adapter+0x948] IOCoherent (=0 on the phone). mov eax,[eax+0x948] -> mov eax,1;nop (inlined case 0x1000c92b, reached via jump table 0x1000cb40/0x1000cb70) and mov ecx,[esi+0x948] -> mov ecx,1;nop (out-of-line copy 0x1000c720). The x86 D3D12Core (SysWOW64, ts 39211ed2) throws 0x887a0020 in CDevice::CacheHeapCaps at 0x1005acb4 when IOCoherent == 0 ('IOCoherent FALSE on an x86 or amd64 system'); the ARM64 runtime has no such check (string absent). Journal on the phone: ra 0x5acc6 = CacheHeapCaps+0x115.",
+    "confidence": "bytes high (patch_umd.sh checked old bytes on package sha256 a5b0ee2829203bde = with U1; no reloc in the ranges; only two disp32 loads of +0x948 in the file; eax/ecx dead after the store); effect on the check proved statically; runtime behaviour change (no manual CPU cache flush for WRITE_BACK pages, READBACK coherency) inferred, not tested on the device. Output driver/out/umd_x86io/qcdx12x86um8998.dll sha256 d9780358bc23d4a8...",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U2_chpe",
+    "file": "qcdx12chpeum8998.dll",
+    "offset": "0xa124",
+    "va": "0x1000ad24",
+    "old": "4a4949b9",
+    "new": "2a008052",
+    "why": "Same handler in ARM64 code: ldr w10,[x10,#0x948] -> mov w10,#1 (copy at 0x1000acf8, store str w10,[x11,#4] at 0x1000ad28) and ldr w10,[x19,#0x948] -> mov w10,#1 (copy at 0x1000af74, store at 0x1000af9c). Only two ldr #0x948 / #0x944 pairs in .text; no x86-encoded copy in the file.",
+    "confidence": "bytes high (old bytes checked on package sha256 56234ea83c2b859d = with U1; llvm-mc decodes 2a008052 as mov w10,#1; no reloc; w10 dead after the store); same inferred runtime effect as U2_x86; not tested on the device. Output driver/out/umd_x86io/qcdx12chpeum8998.dll sha256 2beb1e23b8475718...",
+    "quelle": "work6/draw"
+  },
+  {
+    "id": "U2b_chpe",
+    "file": "qcdx12chpeum8998.dll",
+    "offset": "0xa398",
+    "va": "0x1000af98",
+    "old": "6a4a49b9",
+    "new": "2a008052",
+    "why": "second copy of the handler; Same handler in ARM64 code: ldr w10,[x10,#0x948] -> mov w10,#1 (copy at 0x1000acf8, store str w10,[x11,#4] at 0x1000ad28) and ldr w10,[x19,#0x948] -> mov w10,#1 (copy at 0x1000af74, store at 0x1000af9c). Only two ldr #0x948 / #0x944 pairs in .text; no x86-encoded copy in the file.",
+    "confidence": "bytes high (old bytes checked on package sha256 56234ea83c2b859d = with U1; llvm-mc decodes 2a008052 as mov w10,#1; no reloc; w10 dead after the store); same inferred runtime effect as U2_x86; not tested on the device. Output driver/out/umd_x86io/qcdx12chpeum8998.dll sha256 2beb1e23b8475718...",
+    "quelle": "work6/draw"
+  }
+]

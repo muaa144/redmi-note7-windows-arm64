@@ -1,0 +1,33 @@
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = LavMarkerDxe
+  FILE_GUID      = 6a1d7c52-3b0e-4f5e-9c3a-1a2b3c4d5e6f
+  MODULE_TYPE    = DXE_RUNTIME_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = LavMarkerDxeEntry
+
+[Sources]
+  LavMarkerDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  RedmiNote7Pkg/RedmiNote7Pkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+  UefiRuntimeServicesTableLib
+  PcdLib
+  UefiLib
+
+[FixedPcd]
+  gRedmiNote7PkgTokenSpaceGuid.PcdMipiFrameBufferAddress
+  gRedmiNote7PkgTokenSpaceGuid.PcdMipiFrameBufferWidth
+
+[Protocols]
+  gEfiRuntimeArchProtocolGuid
+
+[Depex]
+  gEfiRuntimeArchProtocolGuid AND gEfiVariableArchProtocolGuid

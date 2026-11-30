@@ -1,0 +1,58 @@
+;
+; lavtouch.inf - Novatek NT36672A touchscreen (BLSP1 QUP1 I2C, polled) for Redmi Note 7 (lavender)
+; WDM HID source driver; touches are reported through the inbox Virtual HID Framework (vhf.sys).
+; Test-signed, experimental.
+;
+[Version]
+Signature   = "$Windows NT$"
+Class       = HIDClass
+ClassGUID   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ProviderString%
+DriverVer   = 11/14/2026,0.6.1.0
+CatalogFile = lavtouch.cat
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+lavtouch.sys = 1
+
+[DestinationDirs]
+LavTouchCopy = 12
+
+[Manufacturer]
+%MfgName% = LavTouchDevices, NTarm64
+
+[LavTouchDevices.NTarm64]
+%ACPI\LAVT0001.DeviceDesc% = LavTouch, ACPI\LAVT0001
+
+[LavTouch.NT]
+CopyFiles = LavTouchCopy
+
+[LavTouch.NT.HW]
+AddReg = LavTouchFilterReg
+
+[LavTouchFilterReg]
+HKR,,"LowerFilters",0x00010000,"vhf"
+
+[LavTouch.NT.Services]
+AddService = lavtouch, 0x00000002, LavTouchService
+
+[LavTouchCopy]
+lavtouch.sys
+
+[LavTouchService]
+DisplayName    = %ServiceName%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START
+ErrorControl   = 1
+ServiceBinary  = %12%\lavtouch.sys
+
+
+[Strings]
+ProviderString = "project lavender rn7"
+MfgName        = "project lavender rn7"
+DiskName       = "LavTouch driver disk"
+ServiceName    = "LavTouch NT36672A touchscreen"
+ACPI\LAVT0001.DeviceDesc = "Novatek NT36672A touchscreen (LavTouch)"
