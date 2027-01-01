@@ -1,0 +1,134 @@
+name: build-lavpil
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-lavpil.yml'
+      - 'drivers/lavpil/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate or install LLVM
+        run: |
+          $clang = Join-Path $env:ProgramFiles 'LLVM\bin\clang-cl.exe'
+          if (-not (Test-Path $clang)) {
+            choco install llvm --no-progress -y
+            $clang = Join-Path $env:ProgramFiles 'LLVM\bin\clang-cl.exe'
+          }
+          if (-not (Test-Path $clang)) { throw 'clang-cl not found' }
+          $lld = Join-Path (Split-Path $clang -Parent) 'lld-link.exe'
+          if (-not (Test-Path $lld)) { throw 'lld-link.exe not found' }
+          Add-Content -Path $env:GITHUB_ENV -Value "CLANG_CL=$clang"
+          Add-Content -Path $env:GITHUB_ENV -Value "LLD_LINK=$lld"
+          & $clang --version
+
+      - name: Download WDK NuGet packages
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '10.0.28000.3231'
+          $dest = Join-Path $env:RUNNER_TEMP 'wdk'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          foreach ($pkg in @('microsoft.windows.wdk.arm64','microsoft.windows.sdk.cpp','microsoft.windows.sdk.cpp.arm64')) {
+            $url = "https://api.nuget.org/v3-flatcontainer/$pkg/$ver/$pkg.$ver.nupkg"
+            $zip = Join-Path $dest "$pkg.zip"
+            Write-Host "Downloading $url"
+            Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $dest $pkg) -Force
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "WDK_ROOT=$dest"
+
+      - name: Prepare zap_a512.h from H7000 firmware
+        env:
+          ZAP_B64: ${{ secrets.A512_ZAP_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zap = Join-Path $env:RUNNER_TEMP 'zap'
+          New-Item -ItemType Directory -Force $zap | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $zap 'a512_zap.rootfs.mbn'), [Convert]::FromBase64String($env:ZAP_B64))
+          python drivers/lavpil/split_zap.py (Join-Path $zap 'a512_zap.rootfs.mbn') $zap
+          if ($LASTEXITCODE -ne 0) { throw 'split_zap failed' }
+          python drivers/lavpil/mkzap.py $zap a512_zap drivers/lavpil/zap_a512.h
+          if ($LASTEXITCODE -ne 0) { throw 'mkzap failed' }
+          Get-Item drivers/lavpil/zap_a512.h | Select-Object Name,Length
+
+      - name: Build lavpil.sys
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wdk = $env:WDK_ROOT
+          $wdkRoot = Join-Path $wdk 'microsoft.windows.wdk.arm64'
+          $sdkRoot = Join-Path $wdk 'microsoft.windows.sdk.cpp'
+          $sdkArm = Join-Path $wdk 'microsoft.windows.sdk.cpp.arm64'
+          $ntddk = Get-ChildItem -Path $wdkRoot -Recurse -Filter ntddk.h | Select-Object -First 1
+          if (-not $ntddk) { throw 'ntddk.h not found' }
+          $kmInc = $ntddk.Directory.FullName
+          $crtInc = Join-Path $kmInc 'crt'
+          $ntlib = Get-ChildItem -Path $wdkRoot -Recurse -Filter ntoskrnl.lib | Select-Object -First 1
+          if (-not $ntlib) { throw 'ntoskrnl.lib not found' }
+          $kmLib = $ntlib.Directory.FullName
+          Write-Host "kmInc=$kmInc"
+          Write-Host "kmLib=$kmLib"
+          $sharedDirs = @()
+          $sharedDirs += @(Get-ChildItem -Path $wdkRoot,$sdkRoot,$sdkArm -Recurse -Filter initguid.h -ErrorAction SilentlyContinue | ForEach-Object { $_.Directory.FullName })
+          $sharedDirs += @(Get-ChildItem -Path $wdkRoot,$sdkRoot,$sdkArm -Recurse -Filter wdm.h -ErrorAction SilentlyContinue | ForEach-Object { $_.Directory.FullName })
+          $sharedDirs = $sharedDirs | Sort-Object -Unique
+          $out = Join-Path $env:RUNNER_TEMP 'lavpil_out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $src = (Resolve-Path 'drivers/lavpil').Path
+          $cflags = @('--target=aarch64-pc-windows-msvc','/c','/nologo','/W3','/O2','/GS-','/Gy','/Zl','/kernel',
+            '/D_ARM64_','/DARM64','/D_WIN64','/D_KERNEL_MODE','/DNTDDI_VERSION=0x0A000007','/D_WIN32_WINNT=0x0A00',
+            '/DWINVER=0x0A00','/DWINNT=1','/DPOOL_NX_OPTIN=1','/DPOOL_ZERO_DOWN_LEVEL_SUPPORT=1','/DNDEBUG',
+            '-Wno-microsoft-anon-tag','-Wno-pragma-pack','-Wno-ignored-pragma-intrinsic','-Wno-unknown-pragmas',
+            '-Wno-ignored-attributes','-Wno-unused-value','-Wno-microsoft-enum-forward-reference',
+            '-fms-compatibility','-fms-extensions','-Wno-visibility','-Wno-unused-but-set-variable','-Wno-uninitialized',
+            "/I$kmInc", "/I$crtInc", "/I$src")
+          foreach ($d in $sharedDirs) { $cflags += "/I$d" }
+          $objs = @()
+          foreach ($c in Get-ChildItem -Path $src -Filter *.c) {
+            $obj = Join-Path $out ($c.BaseName + '.obj')
+            Write-Host "Compiling $($c.Name)"
+            & $env:CLANG_CL @cflags "/Fo$obj" $c.FullName
+            if ($LASTEXITCODE -ne 0) { throw "compile failed: $($c.Name)" }
+            $objs += $obj
+          }
+          $link = @('/nologo','/DRIVER','/SUBSYSTEM:NATIVE','/MACHINE:ARM64','/NODEFAULTLIB','/ENTRY:DriverEntry','/RELEASE','/OPT:REF','/OPT:ICF','/INTEGRITYCHECK:NO','/TSAWARE:NO','/MERGE:_TEXT=.text','/MERGE:.impcall=.rdata','/MERGE:PAGE=.text','/MERGE:INIT=.text',
+            "/OUT:$out\lavpil.sys", "/MAP:$out\lavpil.map") + $objs + @("$kmLib\ntoskrnl.lib","$kmLib\hal.lib")
+          & $env:LLD_LINK @link
+          if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+          Copy-Item (Join-Path $src 'lavpil.inf') (Join-Path $out 'lavpil.inf')
+          Get-ChildItem $out | Select-Object Name,Length
+
+      - name: Test sign lavpil.sys
+        env:
+          PFX_B64: ${{ secrets.H7000_TEST_PFX_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'lavpil_out'
+          $pfx = Join-Path $env:RUNNER_TEMP 'h7000_test.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p h7000 (Join-Path $out 'lavpil.sys')
+          if ($LASTEXITCODE -ne 0) { throw 'signtool sign failed' }
+          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, 'h7000')
+          [IO.File]::WriteAllBytes((Join-Path $out 'h7000_test.cer'), $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+          Get-AuthenticodeSignature (Join-Path $out 'lavpil.sys') | Format-List Status,StatusMessage,SignerCertificate
+          Get-ChildItem $out | Select-Object Name,Length
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lavpil-h7000
+          path: ${{ runner.temp }}/lavpil_out/*
+          if-no-files-found: error
