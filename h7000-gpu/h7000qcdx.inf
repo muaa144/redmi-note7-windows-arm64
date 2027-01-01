@@ -1,0 +1,85 @@
+; H7000 (SDM660 / Adreno 512) GPU driver package for Windows 10 ARM64.
+; Based on Qualcomm qcdx8998.inf 22.18.1078.0000 (NovaGo MSM8998 driver)
+; used with the binary patches from khashtan/redmi-note7-windows-arm64.
+; The vendor video/HDCP/MFT parts are intentionally omitted.
+[Version]
+Signature   = "$Windows NT$"
+Class       = Display
+ClassGUID   = {4d36e968-e325-11ce-bfc1-08002be10318}
+Provider    = %QC%
+DriverVer   = 06/03/2018,22.18.1078.0000
+PnpLockDown = 1
+
+[DestinationDirs]
+QCDX.Files.NTarm_13   = 13
+QCDX.Files.NTarm_10   = 10, SysWow64
+QCDX.Files.NTarm_10_3 = 10, SyChpe32
+
+[SourceDisksNames]
+0 = %DiskDesc%
+
+[SourceDisksFiles]
+qcdxkm8998.sys = 0,,
+qcdx11arm64um8998.dll = 0,,
+qcdx12arm64um8998.dll = 0,,
+qcdxarm64compiler8998.DLL = 0,,
+qcdx11x86um8998.dll = 0,,
+qcdx12x86um8998.dll = 0,,
+qcdxx86compiler8998.DLL = 0,,
+qcdx11chpeum8998.dll = 0,,
+qcdx12chpeum8998.dll = 0,,
+qcdxchpecompiler8998.dll = 0,,
+
+[Manufacturer]
+%QC% = QC, NTARM64
+
+[QC.NTARM64]
+%QC_Device% = QCDX_Inst, ACPI\VEN_QCOM&DEV_007C&SUBSYS_WOSSTD01
+
+[QCDX_Inst.NT]
+FeatureScore = D1
+CopyFiles    = QCDX.Files.NTarm_13,QCDX.Files.NTarm_10,QCDX.Files.NTarm_10_3
+AddReg       = QCDX_SoftwareDeviceSettings
+AddProperty  = WDTFSOCDeviceCategory
+Reboot
+
+[QCDX_Inst.NT.Services]
+AddService = QCDX,0x00000002,QCDX_Service
+
+[QCDX_Service]
+DisplayName    = %ServiceName%
+ServiceType    = 0x00000001
+StartType      = 3
+ErrorControl   = 0
+ServiceBinary  = %13%\qcdxkm8998.sys
+
+[QCDX_SoftwareDeviceSettings]
+HKR,, InstalledDisplayDrivers, 0x00010000, qcdx11arm64um8998, qcdx11arm64um8998, qcdx11arm64um8998, qcdx12arm64um8998
+HKR,, VgaCompatible, 0x00010001, 0
+HKR,, UserModeDriverName, 0x00010000, <>, %13%\qcdx11arm64um8998.dll, %13%\qcdx11arm64um8998.dll, %13%\qcdx12arm64um8998.dll
+HKR,, UserModeDriverNameWow, 0x00010000, <>, qcdx11x86um8998.dll, qcdx11x86um8998.dll, qcdx12x86um8998.dll
+
+[QCDX.Files.NTarm_13]
+qcdxkm8998.sys
+qcdx11arm64um8998.dll
+qcdx12arm64um8998.dll
+qcdxarm64compiler8998.DLL
+
+[QCDX.Files.NTarm_10]
+qcdx11x86um8998.dll
+qcdx12x86um8998.dll
+qcdxx86compiler8998.DLL
+
+[QCDX.Files.NTarm_10_3]
+qcdx11x86um8998.dll, qcdx11chpeum8998.dll
+qcdx12x86um8998.dll, qcdx12chpeum8998.dll
+qcdxx86compiler8998.DLL, qcdxchpecompiler8998.dll
+
+[WDTFSOCDeviceCategory]
+{5D078032-6378-437B-8DA5-9B32B7CA3FDD},2,7,,2
+
+[Strings]
+QC = "Qualcomm Technologies, Inc."
+DiskDesc = "Qualcomm Adreno Graphics"
+QC_Device = "Qualcomm(R) Adreno(TM) 512 GPU"
+ServiceName = "Qualcomm(R) Adreno(TM) Graphics"
