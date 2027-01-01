@@ -1,0 +1,94 @@
+name: build-gpu-package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download NovaGo MSM8998 graphics originals
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = 'c8205ba28b28717b28c19faa813e480f46b7c1d9'
+          $base = "https://raw.githubusercontent.com/jakibaki/novago-driver-dump/$sha"
+          $gpu = "$base/drivers/qcdx8998.inf_arm64_1e5e1a0b4b1d523e"
+          $smmu = "$base/drivers/qcsmmu8998.inf_arm64_4953a55c7964e124"
+          New-Item -ItemType Directory -Force donor | Out-Null
+          $files = @(
+            'qcdxkm8998.sys','qcdx11arm64um8998.dll','qcdx12arm64um8998.dll','qcdxarm64compiler8998.DLL',
+            'qcdx11x86um8998.dll','qcdx12x86um8998.dll','qcdxx86compiler8998.DLL',
+            'qcdx11chpeum8998.dll','qcdx12chpeum8998.dll','qcdxchpecompiler8998.dll'
+          )
+          foreach ($f in $files) {
+            Invoke-WebRequest -Uri "$gpu/$f" -OutFile "donor\$f" -UseBasicParsing
+          }
+          Invoke-WebRequest -Uri "$smmu/qcsmmu8998.sys" -OutFile 'donor\qcsmmu8998.sys' -UseBasicParsing
+          $expected = @{
+            'qcdxkm8998.sys' = '11cc32719b7cad5feecc50a22a2149ce2e3213c617a70f285bf44dd2cc0ba119'
+            'qcsmmu8998.sys' = 'a3cec974b3c2301125575459038ebe7dfce18e15bfc147e128ed8223f0958787'
+            'qcdx12arm64um8998.dll' = '9b911c4856480f4e3b1584b81f613b36af1bca2e281115671f6e5dfa69c38d5e'
+            'qcdx12x86um8998.dll' = '005013cc39074dd675359458ff1f6e21eb6277bd4b1e652599542047cbfaa3f1'
+            'qcdx12chpeum8998.dll' = '9b2998c92ce89a6ae29046cbd591ac86c92875ea30399b7f7fe25e7549ad65c5'
+          }
+          foreach ($k in $expected.Keys) {
+            $h = (Get-FileHash "donor\$k" -Algorithm SHA256).Hash.ToLower()
+            Write-Host "$k $h"
+            if ($h -ne $expected[$k]) { throw "unexpected donor hash for $k : $h" }
+          }
+
+      - name: Apply the documented Adreno 512 patches
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item -Recurse -Force stage,patched -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force stage,patched | Out-Null
+          Copy-Item donor\* stage\
+          python gpu-patches/apply_patches.py donor gpu-patches/angewendet/qcdxkm8998.json gpu-patches/angewendet/qcdx12_umd.json gpu-patches/angewendet/qcsmmu8998.json --out patched
+          if ($LASTEXITCODE -ne 0) { throw 'apply_patches failed' }
+          Copy-Item patched\* stage\ -Force
+          Copy-Item h7000-gpu\h7000qcdx.inf,h7000-gpu\h7000qcsmmu.inf stage\
+          foreach ($inf in 'h7000qcdx.inf','h7000qcsmmu.inf') {
+            $p = "stage\$inf"
+            $t = [IO.File]::ReadAllText($p)
+            [IO.File]::WriteAllText($p, ($t -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
+          }
+          Get-ChildItem stage | Select-Object Name,Length
+
+      - name: Strip old signatures and test-sign patched binaries
+        env:
+          PFX_B64: ${{ secrets.H7000_TEST_PFX_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'h7000_test.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          foreach ($n in 'qcdxkm8998.sys','qcsmmu8998.sys','qcdx12arm64um8998.dll','qcdx12x86um8998.dll','qcdx12chpeum8998.dll') {
+            python h7000-gpu/pe_strip_sign.py "stage\$n" "stage\$n"
+            if ($LASTEXITCODE -ne 0) { throw "strip failed: $n" }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p h7000 "stage\$n"
+            if ($LASTEXITCODE -ne 0) { throw "sign failed: $n" }
+            $sig = Get-AuthenticodeSignature "stage\$n"
+            Write-Host "$n signature status: $($sig.Status)"
+          }
+          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, 'h7000')
+          [IO.File]::WriteAllBytes((Join-Path (Resolve-Path stage) 'h7000_test.cer'), $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+          Get-ChildItem stage | Select-Object Name,Length
+          Get-FileHash stage\* -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
+            Sort-Object | Set-Content stage\SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload GPU driver package
+        uses: actions/upload-artifact@v4
+        with:
+          name: h7000-gpu-package
+          path: stage/*
+          if-no-files-found: error
