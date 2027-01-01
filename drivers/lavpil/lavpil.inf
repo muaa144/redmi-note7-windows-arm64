@@ -67,6 +67,9 @@ HKR,Parameters,CleanupOnError,0x00010001,0
 HKR,Parameters,ResumeAtomic,0x00010001,1
 HKR,Parameters,RetryAfterFail,0x00010001,0
 HKR,Parameters,DeferLoadErrors,0x00010001,1   ; failed LOAD is reported by the next AUTH (keeps qcdxkm e6c bit 9)
+; H7000: 0 = GPU always off, 1 = GPU only on boots whose SystemStartOptions contain LAVGPU=1,
+; 2 = GPU always on.  The GPU is powered up by LavPil itself (gpu_power.c) when the gate is open.
+HKR,Parameters,GpuGate,0x00010001,1
 
 [Strings]
 ProviderString = "project lavender rn7"
