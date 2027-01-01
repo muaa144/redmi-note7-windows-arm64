@@ -9,6 +9,7 @@ after START_DEVICE. qcdxkm8998.sys finds it with IoGetDeviceInterfaces (no waiti
 IRP_MJ_DEVICE_CONTROL through WdfIoTargetSendIoctlSynchronously at PASSIVE_LEVEL.
 --*/
 #include "lavpil.h"
+#include "gpu_power.h"
 
 // {E2EB84C1-4068-4994-A48F-F3AC0D38DC29}  qcdxkm8998.sys PAGEDATA 0x14034a038
 static const GUID LavPilInterfaceGuid =
@@ -291,9 +292,35 @@ LavStart(_Inout_ PDEVICE_CONTEXT Ctx)
     // Per-boot gate (install.md 3.3): on a boot without the GPU trial option nothing is offered to
     // qcdxkm/qcsmmu and no SMC is ever issued; failing the start keeps GPU0 and MMU1 held by _DEP.
     Ctx->GateOpen = LavGpuGateDecide(&GateDiag);
+    LavGpuGateSaveDiag(GateDiag);
     LAVLOG("gpu gate: %s (diag %04lx)\n", Ctx->GateOpen ? "OPEN" : "closed", GateDiag);
     if (!Ctx->GateOpen) {
         return STATUS_DEVICE_NOT_READY;
+    }
+
+    // H7000 (SDM660): there is no PEP/RPM client here.  Power up the GPU and its GPUCC clocks
+    // ourselves before qcdxkm8998 touches the hardware.  On the lavender reference this was done
+    // by LavSDHC at boot; LavPil is the dependency of GPU0/MMU1, so doing it here is equivalent.
+    {
+        NTSTATUS PwrSt;
+        NTSTATUS ClkSt = STATUS_SUCCESS;
+        HANDLE K = NULL;
+
+        PwrSt = LavGpuPowerOn();
+        if (NT_SUCCESS(PwrSt)) {
+            ClkSt = LavGpuSetFixedClock(LAV_GPU_KHZ_266);
+        }
+        LAVLOG("gpu power -> %08lx, fixed clock -> %08lx\n", PwrSt, ClkSt);
+        if (NT_SUCCESS(LavOpenKey(TRUE, TRUE, &K))) {
+            LavRegSetDword(K, L"GpuPowerStatus", (ULONG) PwrSt);
+            LavRegSetDword(K, L"GpuClockStatus", (ULONG) ClkSt);
+            ZwFlushKey(K);
+            ZwClose(K);
+        }
+        if (!NT_SUCCESS(PwrSt)) {
+            LAVLOG("GPU power-on failed, not enabling the PIL interface\n");
+            return PwrSt;
+        }
     }
 
     KeWaitForSingleObject(&Ctx->Lock, Executive, KernelMode, FALSE, NULL);
