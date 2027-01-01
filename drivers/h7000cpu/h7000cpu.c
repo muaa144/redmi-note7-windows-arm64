@@ -20,6 +20,9 @@
 #define H7000_SILVER_PLL        0x17916000UL
 #define H7000_GOLD_PLL          0x17816000UL
 #define H7000_GOLD_RCG          0x17811000UL
+#define H7000_SILVER_RCG        0x17911000UL
+#define H7000_EFUSE_PAGE        0x00784000UL
+#define H7000_EFUSE_OFFSET      0x130U
 #ifndef H7000_SILVER_L
 #define H7000_SILVER_L          0x60U
 #endif
@@ -36,6 +39,11 @@ typedef struct _H7000_CPU_STATUS {
     ULONG SilverAfter;
     ULONG SilverSteps;
     ULONG SilverFailures;
+    ULONG SilverRcgBefore;
+    ULONG SilverRcgAfter;
+    ULONG SilverRcgSource;
+    ULONG SilverRcgUpdateWaits;
+    ULONG SilverPllLocked;
     ULONG GoldBefore;
     ULONG GoldSwitchL;
     ULONG GoldSwitchSteps;
@@ -47,6 +55,8 @@ typedef struct _H7000_CPU_STATUS {
     ULONG GoldAfter;
     ULONG GoldSteps;
     ULONG GoldFailures;
+    ULONG EfuseRaw;
+    ULONG Speedbin;
 } H7000_CPU_STATUS;
 
 static H7000_CPU_STATUS gCpu;
@@ -100,6 +110,139 @@ H7000RampPll(
 
     *After = Pll[1] & 0xFFU;
     MmUnmapIoSpace((PVOID)Pll, PAGE_SIZE);
+}
+
+static BOOLEAN
+H7000RcgSwitch(
+    _In_ volatile ULONG *Rcg,
+    _In_ ULONG Source,
+    _Inout_ ULONG *WaitCount
+    )
+{
+    ULONG Cfg;
+    ULONG Wait;
+
+    Cfg = Rcg[0x54 / 4];
+    Rcg[0x54 / 4] = (Cfg & ~0x700U) | ((Source & 7U) << 8);
+    Rcg[0x50 / 4] = 1U;                       // CMD_UPDATE
+    for (Wait = 0; (Wait < 2000U) && (Rcg[0x50 / 4] & 1U); Wait++) {
+        KeStallExecutionProcessor(1);
+        if (WaitCount != NULL) {
+            *WaitCount = *WaitCount + 1;
+        }
+    }
+    return (BOOLEAN)(((Rcg[0x54 / 4] >> 8) & 7U) == Source);
+}
+
+static VOID
+H7000ReadEfuse(
+    VOID
+    )
+{
+    PHYSICAL_ADDRESS Pa;
+    volatile ULONG *Efuse;
+
+    gCpu.Speedbin = 0xFFU;
+    Pa.QuadPart = H7000_EFUSE_PAGE;
+    Efuse = (volatile ULONG *)MmMapIoSpaceEx(
+                                  Pa,
+                                  PAGE_SIZE,
+                                  PAGE_READWRITE | PAGE_NOCACHE
+                                  );
+    if (Efuse != NULL) {
+        gCpu.EfuseRaw = Efuse[H7000_EFUSE_OFFSET / 4];
+        gCpu.Speedbin = (gCpu.EfuseRaw >> 29) & 7U;
+        MmUnmapIoSpace((PVOID)Efuse, PAGE_SIZE);
+    }
+}
+
+//
+// v2 silver path: move the little cluster to GPLL0 (600 MHz) while retuning
+// its PLL, so the PLL is idle and can be locked/checked without running the
+// CPU from an unlocked clock. Then return to the PLL early output.
+//
+static VOID
+H7000BoostSilver(
+    VOID
+    )
+{
+    PHYSICAL_ADDRESS Pa;
+    volatile ULONG *Rcg;
+    volatile ULONG *Pll;
+    ULONG WaitCount;
+    BOOLEAN OnGpll0;
+    BOOLEAN Locked;
+    ULONG Wait;
+
+    Rcg = NULL;
+    Pll = NULL;
+    WaitCount = 0;
+    OnGpll0 = FALSE;
+    Locked = FALSE;
+
+    Pa.QuadPart = H7000_SILVER_RCG;
+    Rcg = (volatile ULONG *)MmMapIoSpaceEx(
+                                  Pa,
+                                  PAGE_SIZE,
+                                  PAGE_READWRITE | PAGE_NOCACHE
+                                  );
+    Pa.QuadPart = H7000_SILVER_PLL;
+    Pll = (volatile ULONG *)MmMapIoSpaceEx(
+                                  Pa,
+                                  PAGE_SIZE,
+                                  PAGE_READWRITE | PAGE_NOCACHE
+                                  );
+
+    if ((Rcg != NULL) && (Pll != NULL)) {
+        gCpu.SilverRcgBefore = Rcg[0x54 / 4];
+        gCpu.SilverRcgSource = (gCpu.SilverRcgBefore >> 8) & 7U;
+
+        if (gCpu.SilverRcgSource == 5U) {
+            if (H7000RcgSwitch(Rcg, 4U, &WaitCount)) {
+                OnGpll0 = TRUE;
+                KeStallExecutionProcessor(100);
+            }
+        } else if (gCpu.SilverRcgSource == 4U) {
+            OnGpll0 = TRUE;
+        }
+
+        if (OnGpll0) {
+            H7000RampPll(
+                H7000_SILVER_PLL,
+                H7000_SILVER_L,
+                &gCpu.SilverBefore,
+                &gCpu.SilverAfter,
+                &gCpu.SilverSteps,
+                &gCpu.SilverFailures
+                );
+
+            Locked = (BOOLEAN)((Pll[0x2C / 4] & (1U << 16)) != 0);
+            for (Wait = 0; (Wait < 2000U) && !Locked; Wait++) {
+                KeStallExecutionProcessor(1);
+                Locked = (BOOLEAN)((Pll[0x2C / 4] & (1U << 16)) != 0);
+            }
+            gCpu.SilverPllLocked = Locked ? 1U : 0U;
+
+            if (Locked) {
+                if (H7000RcgSwitch(Rcg, 5U, &WaitCount)) {
+                    KeStallExecutionProcessor(100);
+                }
+            }
+            // If not locked, leave the cluster on GPLL0 (600 MHz) rather
+            // than switching to an unlocked PLL.
+        }
+
+        gCpu.SilverRcgAfter = Rcg[0x54 / 4];
+        gCpu.SilverRcgSource = (gCpu.SilverRcgAfter >> 8) & 7U;
+        gCpu.SilverRcgUpdateWaits = WaitCount;
+    }
+
+    if (Rcg != NULL) {
+        MmUnmapIoSpace((PVOID)Rcg, PAGE_SIZE);
+    }
+    if (Pll != NULL) {
+        MmUnmapIoSpace((PVOID)Pll, PAGE_SIZE);
+    }
 }
 
 static VOID
@@ -157,15 +300,7 @@ H7000CpuBoost(
     gCpu.TargetSilver = H7000_SILVER_L;
     gCpu.TargetGold = H7000_GOLD_L;
 
-    H7000RampPll(
-        H7000_SILVER_PLL,
-        H7000_SILVER_L,
-        &gCpu.SilverBefore,
-        &gCpu.SilverAfter,
-        &gCpu.SilverSteps,
-        &gCpu.SilverFailures
-        );
-
+    // Gold path. The silver mux experiment is run separately after a status write.
     H7000RampPll(
         H7000_GOLD_PLL,
         H7000_GOLD_SWITCH_L,
@@ -189,6 +324,7 @@ H7000CpuBoost(
     } else {
         gCpu.GoldAfter = gCpu.GoldSwitchL;
     }
+
 }
 
 static VOID
@@ -256,6 +392,11 @@ H7000WriteStatus(
     H7000SetDword(Key, L"SilverAfter", gCpu.SilverAfter);
     H7000SetDword(Key, L"SilverSteps", gCpu.SilverSteps);
     H7000SetDword(Key, L"SilverFailures", gCpu.SilverFailures);
+    H7000SetDword(Key, L"SilverRcgBefore", gCpu.SilverRcgBefore);
+    H7000SetDword(Key, L"SilverRcgAfter", gCpu.SilverRcgAfter);
+    H7000SetDword(Key, L"SilverRcgSource", gCpu.SilverRcgSource);
+    H7000SetDword(Key, L"SilverRcgUpdateWaits", gCpu.SilverRcgUpdateWaits);
+    H7000SetDword(Key, L"SilverPllLocked", gCpu.SilverPllLocked);
     H7000SetDword(Key, L"GoldBefore", gCpu.GoldBefore);
     H7000SetDword(Key, L"GoldSwitchL", gCpu.GoldSwitchL);
     H7000SetDword(Key, L"GoldSwitchSteps", gCpu.GoldSwitchSteps);
@@ -267,6 +408,8 @@ H7000WriteStatus(
     H7000SetDword(Key, L"GoldAfter", gCpu.GoldAfter);
     H7000SetDword(Key, L"GoldSteps", gCpu.GoldSteps);
     H7000SetDword(Key, L"GoldFailures", gCpu.GoldFailures);
+    H7000SetDword(Key, L"EfuseRaw", gCpu.EfuseRaw);
+    H7000SetDword(Key, L"Speedbin", gCpu.Speedbin);
     ZwClose(Key);
 }
 
@@ -283,9 +426,16 @@ DriverEntry(
     gCpu.TargetGold = H7000_GOLD_L;
     H7000WriteStatus(RegistryPath);
 
-    H7000CpuBoost();
-
+    H7000ReadEfuse();
     gCpu.Stage = 2;
+    H7000WriteStatus(RegistryPath);
+
+    H7000CpuBoost();
+    gCpu.Stage = 3;
+    H7000WriteStatus(RegistryPath);
+
+    H7000BoostSilver();
+    gCpu.Stage = 4;
     H7000WriteStatus(RegistryPath);
 
     return STATUS_SUCCESS;
