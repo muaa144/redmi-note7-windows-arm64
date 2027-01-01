@@ -4,7 +4,7 @@
  */
 #include "lavgpugate.h"
 
-#define LAVGPU_KEY_GATE  L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\lavsdhc\\Parameters"
+#define LAVGPU_KEY_GATE  L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\lavpil\\Parameters"
 #define LAVGPU_KEY_CTRL  L"\\Registry\\Machine\\System\\CurrentControlSet\\Control"
 #define LAVGPU_KEY_SVC   L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\"
 #define LAVGPU_TAG       'GvaL'
