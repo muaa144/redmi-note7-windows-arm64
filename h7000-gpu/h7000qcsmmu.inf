@@ -1,0 +1,89 @@
+; H7000 GPU SMMU package (MMU1, ACPI\QCOM0011 _UID 3).
+; Based on Qualcomm qcsmmu8998.inf 1.0.1078.0000 (NovaGo MSM8998 SMMU driver).
+; Parameters\3: two graphics context banks (HLOS / CP_PIXEL), only SID0 mapped to CB0,
+; CLCK/SCLCK off because H7000 has no PEP/RPM client under Windows.
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%QC%
+DriverVer = 06/03/2018,1.0.1078.0000
+PnpLockDown=1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskId%
+
+[SourceDisksFiles]
+qcsmmu8998.sys = 1
+
+[ControlFlags]
+ExcludeFromSelect=*
+
+[Manufacturer]
+%QC%=QC, NTARM64
+
+[QC.NTARM64]
+%SMMU.DeviceDesc%=SMMU_Device, ACPI\QCOM0011
+
+[SMMU_Device.NT]
+CopyFiles=Drivers_Dir
+AddProperty=WDTFSOCDeviceCategory
+AddReg=WppReg
+Reboot
+
+[Drivers_Dir]
+qcsmmu8998.sys
+
+[WDTFSOCDeviceCategory]
+{5D078032-6378-437B-8DA5-9B32B7CA3FDD},2,7,,2
+
+[WppReg]
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU,FileName,0x00000000,""
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU,Guid,0x00000000,"{cf6bfd48-e161-4949-96d5-8647cfc488c7}"
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU,LogFileMode,0x00010001,0x10080100
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU,Start,0x00010001,0x00000000
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU\{cf6bfd48-e161-4949-96d5-8647cfc488c8},Enabled,0x00010001,0
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU\{cf6bfd48-e161-4949-96d5-8647cfc488c8},EnableFlags,0x00010001,0xFFFF
+HKLM,SYSTEM\CurrentControlSet\Control\WMI\Autologger\SMMU\{cf6bfd48-e161-4949-96d5-8647cfc488c8},EnableLevel,0x00010001,2
+
+[H7000_SMMU_GPU_Params]
+HKR,Parameters\3,"Guid",0x00000000,"{9833C712-3292-4FFB-B0F4-2BD20E1F7F66}"
+HKR,Parameters\3\CTXI,"MAP",0x00000001,03,00,04,03,01,10
+HKR,Parameters\3\OFFI,"OFFSETS",0x00000001,00,01,02,03,04,06,08
+HKR,Parameters\3\S2CB,"MAP",0x00000001,ff,00,00,00,00,00,03
+HKR,Parameters\3\HYPD,"Enabled",0x00010001,0
+HKR,Parameters\3\ARMV,"Type",0x00010001,1
+HKR,Parameters\3\CLCK,"Enabled",0x00010001,0
+HKR,Parameters\3\SCLCK,"Enabled",0x00010001,0
+
+[SMMU_SoftwareDeviceSettings]
+HKR,,PowerManaged,0x00010001,1
+HKR,,EnablePtCaching,0x00010001,0
+HKR,,EnableGuardPages,0x00010001,1
+HKR,,EnableTestInterface,0x00010001,1
+
+[SMMU_Device.NT.Services]
+AddService = qcsmmu,0x00000002, SMMU_Service_Inst
+
+[SMMU_Service_Inst]
+DisplayName    = %SMMU.SVCDESC%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 0
+ServiceBinary  = %12%\qcsmmu8998.sys
+AddReg = SMMU_SoftwareDeviceSettings,H7000_SMMU_GPU_Params
+
+[SMMU_Device.NT.Wdf]
+KmdfService = qcsmmu, SMMU_wdfsect
+
+[SMMU_wdfsect]
+KmdfLibraryVersion = 1.13
+
+[Strings]
+QC="Qualcomm Technologies, Inc."
+SMMU.DeviceDesc="Qualcomm(R) Memory and File System Device"
+SMMU.SVCDESC="Qualcomm(R) Memory and File System Device"
+DiskId="Qualcomm System MMU v3 Driver Installation Disk"
