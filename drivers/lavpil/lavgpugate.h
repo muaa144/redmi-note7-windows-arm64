@@ -10,7 +10,7 @@
  * the BCD load options of THIS boot (one-shot "bcdedit /bootsequence" entry with loadoptions LAVGPU=1)
  * and from one value that only the PC (prepare_gpu_fragment.ps1) writes.
  *
- * Single knob: HKLM\SYSTEM\CurrentControlSet\Services\lavsdhc\Parameters\GpuGate (REG_DWORD)
+ * Single knob: HKLM\SYSTEM\CurrentControlSet\Services\lavpil\Parameters\GpuGate (REG_DWORD)
  *   0 or missing  GPU never enabled (safe default)
  *   1             enabled only on boots whose SystemStartOptions contain "LAVGPU=1"
  *   2             always enabled (steady state, after many good trial boots)
