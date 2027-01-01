@@ -2,10 +2,6 @@ name: build-lavpil
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/build-lavpil.yml'
-      - 'drivers/lavpil/**'
 
 permissions:
   contents: read
